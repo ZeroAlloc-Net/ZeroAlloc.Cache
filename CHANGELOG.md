@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.6](https://github.com/ZeroAlloc-Net/ZeroAlloc.Cache/compare/v1.3.5...v1.3.6) (2026-11-28)
+
+
+### Bug Fixes
+
+* build the generator against Roslyn 5.0 so every .NET 10 SDK loads it ([#317](https://github.com/ZeroAlloc-Net/ZeroAlloc.Cache/issues/317)) ([50a08fe](https://github.com/ZeroAlloc-Net/ZeroAlloc.Cache/commit/50a08fe25a1411315de12ac886d4f2965bca378e))
+
 ## [1.3.5](https://github.com/ZeroAlloc-Net/ZeroAlloc.Cache/compare/v1.3.4...v1.3.5) (2026-11-16)
 
 
