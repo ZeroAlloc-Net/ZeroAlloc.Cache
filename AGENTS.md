@@ -20,15 +20,14 @@ generator) and `ZeroAlloc.Cache.Generator` (standalone generator, kept for compa
 ## Build and test
 
 SDK: `global.json` pins 11.0.100 (`rollForward: latestMinor`). Test projects target `net10.0` and
-`net11.0`, so both the .NET 10 and the .NET 11 runtime must be installed. `dotnet tool restore` is
-needed first for GitVersion.
+`net11.0`, so both the .NET 10 and the .NET 11 runtime must be installed. CI builds with the
+release-please manifest version plus a `-ci.<run number>` suffix.
 
 CI job `build` (`.github/workflows/ci.yml`):
 
 ```bash
-dotnet tool restore
 dotnet restore
-SEMVER=$(dotnet gitversion /output json /showvariable SemVer)
+SEMVER="$(jq -r '."."' .release-please-manifest.json)-ci.local"
 dotnet build -c Release -p:Version=$SEMVER --no-restore
 dotnet test -c Release --no-build --collect "XPlat Code Coverage" --settings coverage.runsettings --results-directory TestResults
 dotnet pack src/ZeroAlloc.Cache/ZeroAlloc.Cache.csproj -c Release -p:Version=$SEMVER --no-build -o ./artifacts
