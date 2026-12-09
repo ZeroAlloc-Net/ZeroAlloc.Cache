@@ -27,7 +27,7 @@ CI job `build` (`.github/workflows/ci.yml`):
 
 ```bash
 dotnet restore
-SEMVER="$(jq -r '."."' .release-please-manifest.json)-ci.local"
+SEMVER="9.9.9-local.$(git rev-parse --short HEAD)"
 dotnet build -c Release -p:Version=$SEMVER --no-restore
 dotnet test -c Release --no-build --collect "XPlat Code Coverage" --settings coverage.runsettings --results-directory TestResults
 dotnet pack src/ZeroAlloc.Cache/ZeroAlloc.Cache.csproj -c Release -p:Version=$SEMVER --no-build -o ./artifacts
