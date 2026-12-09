@@ -23,11 +23,12 @@ SDK: `global.json` pins 11.0.100 (`rollForward: latestMinor`). Test projects tar
 `net11.0`, so both the .NET 10 and the .NET 11 runtime must be installed. CI builds with the
 release-please manifest version plus a `-ci.<run number>` suffix.
 
-CI job `build` (`.github/workflows/ci.yml`):
+Local equivalent of the CI job `build` (`.github/workflows/ci.yml`). The version differs from CI:
+locally it is `9.9.9-local.sha<sha>`, in CI the manifest version plus `-ci.<run number>`.
 
 ```bash
 dotnet restore
-SEMVER="9.9.9-local.$(git rev-parse --short HEAD)"
+SEMVER="9.9.9-local.sha$(git rev-parse --short HEAD)"
 dotnet build -c Release -p:Version=$SEMVER --no-restore
 dotnet test -c Release --no-build --collect "XPlat Code Coverage" --settings coverage.runsettings --results-directory TestResults
 dotnet pack src/ZeroAlloc.Cache/ZeroAlloc.Cache.csproj -c Release -p:Version=$SEMVER --no-build -o ./artifacts
