@@ -15,7 +15,13 @@
     <PackageReference Include="AwesomeAssertions" Version="9.6.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
     <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" Version="10.11.1" />
-    <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="10.0.15" GeneratePathProperty="true" />
+    <!-- Runtime package per target framework, like the other projects. -->
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="10.0.16" Condition="'$(TargetFramework)' != 'net11.0'" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <!-- The net8.0 assembly copied below exists only in 10.0.x, 11.0.x has no lib/net8.0. PackageDownload
+         fetches that version for every target without adding it to the dependency graph, which on
+         net11.0 would otherwise be a downgrade below the 11.0.x the src project resolves. -->
+    <PackageDownload Include="Microsoft.Extensions.Caching.Memory" Version="[10.0.16]" />
     <ProjectReference Include="..\..\src\ZeroAlloc.Cache\ZeroAlloc.Cache.csproj" />
     <ProjectReference Include="..\..\src\ZeroAlloc.Cache.Generator\ZeroAlloc.Cache.Generator.csproj" />
   </ItemGroup>
@@ -29,7 +35,7 @@
        MemoryCache.TryGetValue(ReadOnlySpan<char>, ...), so tests that reference it pin the string
        key lookup the generator falls back to. #185 -->
   <ItemGroup>
-    <None Include="$(PkgMicrosoft_Extensions_Caching_Memory)\lib\net8.0\Microsoft.Extensions.Caching.Memory.dll"
+    <None Include="$(NuGetPackageRoot)microsoft.extensions.caching.memory\10.0.16\lib\net8.0\Microsoft.Extensions.Caching.Memory.dll"
           Link="net8.0-memory-cache\Microsoft.Extensions.Caching.Memory.dll"
           CopyToOutputDirectory="PreserveNewest"
           Visible="false" />
