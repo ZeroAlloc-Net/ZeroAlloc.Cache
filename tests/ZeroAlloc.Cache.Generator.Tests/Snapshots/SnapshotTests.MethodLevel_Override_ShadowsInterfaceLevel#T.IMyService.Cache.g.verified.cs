@@ -29,6 +29,18 @@ internal sealed class IMyServiceCacheProxy : global::T.IMyService
     private readonly global::Microsoft.Extensions.Caching.Memory.IMemoryCache _cache;
     private readonly global::Microsoft.Extensions.Caching.Memory.MemoryCache? _memoryCache;
 
+    private static readonly global::Microsoft.Extensions.Caching.Memory.MemoryCacheEntryOptions _getByIdAsyncOptions =
+        new global::Microsoft.Extensions.Caching.Memory.MemoryCacheEntryOptions
+            { AbsoluteExpirationRelativeToNow = global::System.TimeSpan.FromMilliseconds(30000) }
+            .RegisterPostEvictionCallback(static (_, _, _, _) =>
+                _evictions.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>("method", "GetByIdAsync")));
+
+    private static readonly global::Microsoft.Extensions.Caching.Memory.MemoryCacheEntryOptions _getBySlugAsyncOptions =
+        new global::Microsoft.Extensions.Caching.Memory.MemoryCacheEntryOptions
+            { AbsoluteExpirationRelativeToNow = global::System.TimeSpan.FromMilliseconds(5000) }
+            .RegisterPostEvictionCallback(static (_, _, _, _) =>
+                _evictions.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>("method", "GetBySlugAsync")));
+
     public IMyServiceCacheProxy(
         global::T.IMyService inner,
         global::Microsoft.Extensions.Caching.Memory.IMemoryCache cache)
@@ -44,31 +56,33 @@ internal sealed class IMyServiceCacheProxy : global::T.IMyService
     {
         using var __activity = _activitySource.StartActivity("cache.lookup");
         __activity?.SetTag("cache.method", "IMyService.GetByIdAsync");
-        var __sw = global::System.Diagnostics.Stopwatch.GetTimestamp();
+        bool __timed = _lookupDurationMs.Enabled;
+        long __sw = __timed ? global::System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         object? __boxed;
         bool __found = _memoryCache is not null
             ? __TryGetBySpanKey(_memoryCache, id, out __boxed)
             : _cache.TryGetValue($"IMyService.GetByIdAsync:{id}", out __boxed);
         if (__found && __boxed is null or string)
         {
-            _hits.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>("method", "GetByIdAsync"));
+            if (_hits.Enabled)
+                _hits.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>("method", "GetByIdAsync"));
             __activity?.SetTag("cache.tier", "L1");
             __activity?.SetTag("cache.hit", true);
-            _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,
-                new global::System.Collections.Generic.KeyValuePair<string, object?>("cache.method", "IMyService.GetByIdAsync"));
+            if (__timed)
+                _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,
+                    new global::System.Collections.Generic.KeyValuePair<string, object?>("cache.method", "IMyService.GetByIdAsync"));
             return (string)__boxed!;
         }
-        _misses.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>("method", "GetByIdAsync"));
+        if (_misses.Enabled)
+            _misses.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>("method", "GetByIdAsync"));
         var __result = await _inner.GetByIdAsync(id, ct).ConfigureAwait(false);
         var __key = $"IMyService.GetByIdAsync:{id}";
-        _cache.Set(__key, __result, new global::Microsoft.Extensions.Caching.Memory.MemoryCacheEntryOptions
-            { AbsoluteExpirationRelativeToNow = global::System.TimeSpan.FromMilliseconds(30000) }
-            .RegisterPostEvictionCallback(static (_, _, _, _) =>
-                _evictions.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>("method", "GetByIdAsync"))));
+        _cache.Set(__key, __result, _getByIdAsyncOptions);
         __activity?.SetTag("cache.tier", "L1");
         __activity?.SetTag("cache.hit", false);
-        _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,
-            new global::System.Collections.Generic.KeyValuePair<string, object?>("cache.method", "IMyService.GetByIdAsync"));
+        if (__timed)
+            _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,
+                new global::System.Collections.Generic.KeyValuePair<string, object?>("cache.method", "IMyService.GetByIdAsync"));
         return __result;
 
         static bool __TryGetBySpanKey(global::Microsoft.Extensions.Caching.Memory.MemoryCache __cache, string id, out object? __value)
@@ -84,31 +98,33 @@ internal sealed class IMyServiceCacheProxy : global::T.IMyService
     {
         using var __activity = _activitySource.StartActivity("cache.lookup");
         __activity?.SetTag("cache.method", "IMyService.GetBySlugAsync");
-        var __sw = global::System.Diagnostics.Stopwatch.GetTimestamp();
+        bool __timed = _lookupDurationMs.Enabled;
+        long __sw = __timed ? global::System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         object? __boxed;
         bool __found = _memoryCache is not null
             ? __TryGetBySpanKey(_memoryCache, slug, out __boxed)
             : _cache.TryGetValue($"IMyService.GetBySlugAsync:{slug}", out __boxed);
         if (__found && __boxed is null or string)
         {
-            _hits.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>("method", "GetBySlugAsync"));
+            if (_hits.Enabled)
+                _hits.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>("method", "GetBySlugAsync"));
             __activity?.SetTag("cache.tier", "L1");
             __activity?.SetTag("cache.hit", true);
-            _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,
-                new global::System.Collections.Generic.KeyValuePair<string, object?>("cache.method", "IMyService.GetBySlugAsync"));
+            if (__timed)
+                _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,
+                    new global::System.Collections.Generic.KeyValuePair<string, object?>("cache.method", "IMyService.GetBySlugAsync"));
             return (string)__boxed!;
         }
-        _misses.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>("method", "GetBySlugAsync"));
+        if (_misses.Enabled)
+            _misses.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>("method", "GetBySlugAsync"));
         var __result = await _inner.GetBySlugAsync(slug, ct).ConfigureAwait(false);
         var __key = $"IMyService.GetBySlugAsync:{slug}";
-        _cache.Set(__key, __result, new global::Microsoft.Extensions.Caching.Memory.MemoryCacheEntryOptions
-            { AbsoluteExpirationRelativeToNow = global::System.TimeSpan.FromMilliseconds(5000) }
-            .RegisterPostEvictionCallback(static (_, _, _, _) =>
-                _evictions.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>("method", "GetBySlugAsync"))));
+        _cache.Set(__key, __result, _getBySlugAsyncOptions);
         __activity?.SetTag("cache.tier", "L1");
         __activity?.SetTag("cache.hit", false);
-        _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,
-            new global::System.Collections.Generic.KeyValuePair<string, object?>("cache.method", "IMyService.GetBySlugAsync"));
+        if (__timed)
+            _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,
+                new global::System.Collections.Generic.KeyValuePair<string, object?>("cache.method", "IMyService.GetBySlugAsync"));
         return __result;
 
         static bool __TryGetBySpanKey(global::Microsoft.Extensions.Caching.Memory.MemoryCache __cache, string slug, out object? __value)

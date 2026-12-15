@@ -7,10 +7,12 @@ using ZiggyCreatures.Caching.Fusion;
 
 namespace ZeroAlloc.Cache.Benchmarks;
 
-// Compares ZA.Cache's source-generated proxy against the two cited
+// Compares ZA.Cache's source-generated proxy against the cited
 // alternatives for in-process L1 caching in .NET:
 //
-//   1. Raw IMemoryCache.GetOrCreateAsync (the hand-rolled pattern)
+//   0. A hand-written TryGetValue with a prebuilt string key, the baseline: the floor a
+//      hand-rolled cache lookup can reach, returning a ValueTask<string> like the proxy
+//   1. Raw IMemoryCache.GetOrCreateAsync (the usual hand-rolled pattern)
 //   2. FusionCache GetOrSetAsync (the de-facto third-party L1+L2 library)
 //
 // All three measure the cache-HIT path — the value is already present
@@ -32,6 +34,7 @@ public class CacheLibrariesBenchmark
     private IFusionCache _fusion = null!;
     private ICustomerService _zaProxy = null!;
     private ICustomerService _zaInner = null!;
+    private const string HandWrittenKey = "hand-written:customer-42";
 
     [GlobalSetup]
     public async Task Setup()
@@ -47,6 +50,8 @@ public class CacheLibrariesBenchmark
                 Duration = System.TimeSpan.FromMinutes(1),
             },
         });
+
+        _msCache.Set(HandWrittenKey, "customer-42");
 
         // Warm everything for key 42 so all rows hit the cache.
         _ = await _zaProxy.GetNameAsync(42, CancellationToken.None).ConfigureAwait(false);
@@ -70,7 +75,16 @@ public class CacheLibrariesBenchmark
 
     // --- Raw MS IMemoryCache GetOrCreateAsync (cache hit) ---
 
-    [Benchmark(Baseline = true, Description = "Raw IMemoryCache: cache hit")]
+    // The baseline: no proxy, no telemetry, no key formatting. The key is built once, so this is
+    // the cost of the lookup itself and of returning a ValueTask<string>.
+    [Benchmark(Baseline = true, Description = "Hand-written TryGetValue: cache hit")]
+    [BenchmarkCategory("Hit")]
+    public ValueTask<string> HandWritten_TryGetValue_Hit()
+        => _msCache.TryGetValue(HandWrittenKey, out object? value) && value is string name
+            ? new ValueTask<string>(name)
+            : new ValueTask<string>("customer-42");
+
+    [Benchmark(Description = "Raw IMemoryCache.GetOrCreateAsync: cache hit")]
     [BenchmarkCategory("Hit")]
     public Task<string?> Raw_MemoryCache_Hit()
         => _msCache.GetOrCreateAsync(("customer", 42), e =>

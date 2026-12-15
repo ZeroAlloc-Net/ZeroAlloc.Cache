@@ -34,18 +34,18 @@ Every method accepting a `CancellationToken` has that parameter skipped when the
 
 ## Where a hit still allocates
 
-A hit allocates in these cases. `CachedLookupBenchmark` and the `HitAllocationTests` gate measure the allocation-free path; the sizes below are measured on .NET 10 x64.
+A hit allocates in these cases. `CachedLookupBenchmark` and the `HitAllocationTests` gate measure the allocation-free path; `ExactAllocationTests` pins every size below, measured on .NET 10 x64.
 
 | Case | What a hit allocates |
 |---|---|
 | The method returns `Task<T>` | The `Task<T>`, 72 B for a `Task<string>`, except for the few results the runtime caches, such as `null` and `false`. Return `ValueTask<T>` instead. |
 | The project sets `LangVersion` below C# 10, or compiles against the net8.0 build of Microsoft.Extensions.Caching.Memory | The key string, because the key cannot be formatted into a span, or looked up by one: 88 B for `ICustomerService.GetNameAsync:42`, more for longer keys. |
 | The `IMemoryCache` is not exactly `MemoryCache` | The key string, as above: the proxy cannot bypass a decorator's or subclass's lookup. |
-| The method uses `UseHybridCache = true` | The key string, because `HybridCache` takes only string keys, plus whatever `HybridCache` allocates itself. |
+| The method uses `UseHybridCache = true` | The key string, because `HybridCache` takes only string keys, plus whatever `HybridCache` allocates itself: 88 B in total for a hit on a 3 character id. |
 | A key parameter is a nullable value type, such as `int?` | The boxed value, 24 B for an `int?`, because string interpolation boxes a `Nullable<T>`. |
 | A key parameter is a reference type other than `string`, or a value type that does not implement `ISpanFormattable` | The string its `ToString()` returns. Such reference types also raise [ZC0002](diagnostics/ZC0002.md). |
-| The key is longer than 256 characters | The key string: the lookup falls back to it when the stack buffer is too small. |
-| A listener is attached to the `ZeroAlloc.Cache` `ActivitySource` or `Meter` | The `Activity` and the measurement state the listener asks for. Without a listener, telemetry allocates nothing. |
+| The key is longer than 256 characters | The key string: the lookup falls back to it when the stack buffer is too small. 672 B for a 322 character key. |
+| A listener is attached to the `ZeroAlloc.Cache` `ActivitySource` or `Meter` | A `MeterListener` on the meter: nothing. An `ActivityListener` on the source: 600 B, the `Activity` and its tags. Without a listener, telemetry allocates nothing and takes no timestamps. |
 | The method has not been optimised by the JIT yet | Shortly after start-up, unoptimised code boxes value-type key parameters while formatting the key. This stops once tiered compilation optimises the method, and never happens under NativeAOT. |
 
 `string`, `int`, `long`, `Guid`, `DateTime`, `double`, `decimal`, enums and other `ISpanFormattable` value types format into the stack buffer without allocating. A method without key parameters has a constant key string, which never allocates on any path.
@@ -53,7 +53,7 @@ A hit allocates in these cases. `CachedLookupBenchmark` and the `HitAllocationTe
 ## Head-to-head vs Raw IMemoryCache and FusionCache
 
 <!-- BENCH:START -->
-_Last refreshed: 2026-10-17_
+_Last refreshed: 2026-10-17. The ratio and launch-range columns are stale: the hit path of the generated code changed after this run (telemetry is skipped when nothing listens) and the benchmark now has a hand-written `TryGetValue` baseline. Allocations are unchanged. Re-run before quoting a ratio._
 
 L1 (in-process) cache-hit comparison. ZA.Cache wraps `IMemoryCache`, so the relevant comparisons are: hand-rolled `GetOrCreateAsync` (the pattern ZA replaces) and [FusionCache](https://github.com/ZiggyCreatures/FusionCache) 2.9 (the de-facto third-party L1+L2 caching library). Each row returns the library's own task type directly, so no benchmark wrapper allocation is counted.
 
@@ -89,7 +89,7 @@ The [benchmarks/ZeroAlloc.Cache.Benchmarks](https://github.com/ZeroAlloc-Net/Zer
 - **Proxied (cache hit)**: the generated `ICustomerServiceCacheProxy` over a plain `MemoryCache`, pre-warmed so every measured call is a hit, for a `ValueTask<string>` and a `ValueTask<int>` method.
 - **Proxied, other IMemoryCache**: the same proxy over an `IMemoryCache` decorator, which takes the string key lookup.
 
-The benchmark's own baseline is the direct call, which takes well under 1% of a cache hit, so the
+The ratios below are stale for the same reason as the head-to-head above, and the class has a new `proxied Task<T>` row whose hit allocates 72 B. The benchmark's own baseline is the direct call, which takes well under 1% of a cache hit, so the
 ratios below are taken against the proxied hit on a plain `MemoryCache` instead. Same run and
 method as the head-to-head above.
 
@@ -118,7 +118,7 @@ Results are written to `BenchmarkDotNet.Artifacts/results/`.
 
 ## Cache-miss path
 
-The cache-miss path does allocate: it builds the key string, stores the entry in `IMemoryCache`, and the underlying service's return value flows through. This is intentional. Caching is only valuable on miss-then-hit, and the claim of zero allocation applies to the hit path, which is the overwhelmingly common case in a warmed cache.
+The cache-miss path does allocate: it builds the key string, stores the entry in `IMemoryCache`, and the underlying service's return value flows through. A miss whose inner call completes synchronously allocates 408 B on .NET 10 x64 (it was 640 B while every miss built its own entry options). If the inner call is still pending when the proxy returns, the call allocates 160 B up to the await, and the store follows when it completes. Both figures are pinned by `ExactAllocationTests`. This is intentional. Caching is only valuable on miss-then-hit, and the claim of zero allocation applies to the hit path, which is the overwhelmingly common case in a warmed cache.
 
 ## HybridCache integration
 
