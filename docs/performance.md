@@ -53,30 +53,33 @@ A hit allocates in these cases. `CachedLookupBenchmark` and the `HitAllocationTe
 ## Head-to-head vs Raw IMemoryCache and FusionCache
 
 <!-- BENCH:START -->
-_Last refreshed: 2026-10-17. The ratio and launch-range columns are stale: the hit path of the generated code changed after this run (telemetry is skipped when nothing listens) and the benchmark now has a hand-written `TryGetValue` baseline. Allocations are unchanged. Re-run before quoting a ratio._
+_Last refreshed: 2026-12-16._
 
 L1 (in-process) cache-hit comparison. ZA.Cache wraps `IMemoryCache`, so the relevant comparisons are: hand-rolled `GetOrCreateAsync` (the pattern ZA replaces) and [FusionCache](https://github.com/ZiggyCreatures/FusionCache) 2.9 (the de-facto third-party L1+L2 caching library). Each row returns the library's own task type directly, so no benchmark wrapper allocation is counted.
 
 ```
-BenchmarkDotNet v0.15.8, Windows 11 (10.0.26300.9711)
+BenchmarkDotNet v0.15.8, Windows 11 (10.0.26300)
 12th Gen Intel Core i9-12900HK 2.50GHz, 1 CPU, 20 logical and 14 physical cores
-.NET SDK 10.0.402
-  [Host] : .NET 10.0.13 (10.0.13, 10.0.1326.50504), X64 RyuJIT x86-64-v3
+.NET SDK 11.0.101
+  [Host] : .NET 10.0.16, X64 RyuJIT x86-64-v3
 ```
 
 > Allocations are exact. Speed is shown as same-run ratios; absolute timings are not published.
 
-Every benchmark ran out of process in three launches on an otherwise idle machine, pinned to two performance cores (`--affinity 20`). `Ratio` is each row's mean time relative to the baseline in the same run; `Launch range` is the lowest and highest ratio of the three launches.
+Every benchmark ran out of process in three launches (`--launchCount 3`) on a dedicated laptop on AC power in the high performance plan, not pinned to cores. `Ratio` is each row's mean time relative to the baseline in the same run; `Launch range` is the lowest and highest ratio of the three launches.
 
 | Library | Ratio | Launch range | Allocated |
 |---|---:|---:|---:|
-| Raw `IMemoryCache.GetOrCreateAsync` | 1.00 | | 104 B |
-| **ZA.Cache proxy** | **1.66** | **1.61–1.68** | **0 B** |
-| FusionCache | 6.88 | 6.79–7.04 | 88 B |
+| Hand-written `TryGetValue` (baseline) | 1.00 | | 0 B |
+| Raw `IMemoryCache.GetOrCreateAsync` | 2.12 | 2.10–2.14 | 104 B |
+| **ZA.Cache proxy** | **1.92** | **1.89–1.95** | **0 B** |
+| FusionCache | 5.64 | 5.60–5.72 | not published |
 
-**ZA.Cache is about 4× faster than FusionCache and the only row that allocates nothing.** The trade vs raw `IMemoryCache` is about 1.7× the time, the cost of the typed `[Cache]` abstraction: proxy dispatch, key formatting and telemetry. In exchange you don't write the cache-lookup boilerplate at every call site, and the key derivation is generated rather than hand-typed.
+**ZA.Cache is about 3× faster than FusionCache and about 10% faster than `GetOrCreateAsync` on raw `IMemoryCache`, and it allocates nothing.** Against a hand-written `TryGetValue`, which skips the proxy, the key formatting and the telemetry guard, the proxy takes about 1.9× the time: that is the cost of the typed `[Cache]` abstraction. In exchange you don't write the cache-lookup boilerplate at every call site, and the key derivation is generated rather than hand-typed.
 
 **FusionCache** is heavier because it carries L2-cache, stampede protection, and adaptive-caching infrastructure even when only L1 is configured. For pure L1, ZA is the lighter choice; FusionCache's value is the L2 + advanced features that ZA does not implement.
+
+**FusionCache allocation**: BenchmarkDotNet printed no allocation for the FusionCache row although it reported GC collections, so that column is not trustworthy and no figure is published. The earlier table gave 88 B.
 
 **Caveat on the raw row**: its 104 B is the `Task<string>` that `GetOrCreateAsync` returns plus the boxed `(string, int)` tuple the test uses as its key. ZA's hit returns a synchronously completed `ValueTask<string>` and looks the key up as a span, so it allocates nothing.
 <!-- BENCH:END -->
@@ -89,18 +92,19 @@ The [benchmarks/ZeroAlloc.Cache.Benchmarks](https://github.com/ZeroAlloc-Net/Zer
 - **Proxied (cache hit)**: the generated `ICustomerServiceCacheProxy` over a plain `MemoryCache`, pre-warmed so every measured call is a hit, for a `ValueTask<string>` and a `ValueTask<int>` method.
 - **Proxied, other IMemoryCache**: the same proxy over an `IMemoryCache` decorator, which takes the string key lookup.
 
-The ratios below are stale for the same reason as the head-to-head above, and the class has a new `proxied Task<T>` row whose hit allocates 72 B. The benchmark's own baseline is the direct call, which takes well under 1% of a cache hit, so the
-ratios below are taken against the proxied hit on a plain `MemoryCache` instead. Same run and
-method as the head-to-head above.
+The benchmark's own baseline is the direct call, which takes well under 1% of a cache hit and
+measures as 0 ns, so the ratios below are taken against the proxied hit on a plain `MemoryCache`
+instead. Same run and method as the head-to-head above.
 
 | Method | Ratio | Launch range | Allocated |
 |---|---:|---:|---:|
-| direct (no cache) | 0.00 | | 0 B |
+| direct (no cache) | below resolution | | 0 B |
 | proxied (cache hit) | 1.00 | | 0 B |
-| proxied value type (cache hit) | 1.01 | 0.99–1.02 | 0 B |
-| proxied, other IMemoryCache (cache hit, string key) | 1.19 | 1.17–1.21 | 88 B |
+| proxied value type (cache hit) | 1.12 | 1.11–1.14 | 0 B |
+| proxied `Task<T>` (cache hit) | 1.24 | 1.22–1.25 | 72 B |
+| proxied, other IMemoryCache (cache hit, string key) | 1.36 | 1.34–1.37 | 88 B |
 
-Every benchmark returns the proxy's `ValueTask` directly, because an async wrapper method would allocate a `Task<T>` of its own. Building the key string for a decorated `IMemoryCache` costs about a fifth more than the span lookup, on top of its 88 B.
+Every benchmark returns the proxy's `ValueTask` directly, because an async wrapper method would allocate a `Task<T>` of its own. Building the key string for a decorated `IMemoryCache` costs about a third more than the span lookup, on top of its 88 B.
 
 ### Run the benchmark
 
