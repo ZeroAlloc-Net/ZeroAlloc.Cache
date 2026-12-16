@@ -20,7 +20,7 @@ namespace ZeroAlloc.Cache.Tests;
 public sealed class ExactAllocationTests : IDisposable
 {
     private const int Iterations = 1_000;
-    private const int PoolSize = 120_000;
+    private const int PoolSize = 400_000; // more calls than the gate makes on any run seen: warmup plus a few windows
 
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
 
@@ -135,7 +135,11 @@ public sealed class ExactAllocationTests : IDisposable
         {
             InstrumentPublished = (instrument, l) =>
             {
-                if (string.Equals(instrument.Meter.Name, "ZeroAlloc.Cache", StringComparison.Ordinal))
+                // Hits and durations only: a delayed eviction callback of another test would add to
+                // the hit count otherwise.
+                if (string.Equals(instrument.Meter.Name, "ZeroAlloc.Cache", StringComparison.Ordinal)
+                    && (string.Equals(instrument.Name, "cache.hits", StringComparison.Ordinal)
+                        || string.Equals(instrument.Name, "cache.lookup_duration_ms", StringComparison.Ordinal)))
                     l.EnableMeasurementEvents(instrument);
             },
         };
