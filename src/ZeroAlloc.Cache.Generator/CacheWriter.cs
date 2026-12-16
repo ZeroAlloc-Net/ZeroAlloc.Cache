@@ -110,8 +110,19 @@ internal static class CacheWriter
         }
     }
 
-    private static string OptionsFieldName(string methodName) =>
-        $"_{char.ToLowerInvariant(methodName[0])}{methodName.Substring(1)}Options";
+    // One field per method. Overloads, and names that differ only in the case of the first letter,
+    // would otherwise declare the same field, so those get their position as a suffix.
+    private static string OptionsFieldName(CacheModel model, int index)
+    {
+        var methodName = model.CachedMethods[index].Name;
+        var shared = false;
+        for (int i = 0; i < model.CachedMethods.Length && !shared; i++)
+            shared = i != index && string.Equals(
+                model.CachedMethods[i].Name, methodName, System.StringComparison.OrdinalIgnoreCase);
+
+        var name = $"_{char.ToLowerInvariant(methodName[0])}{methodName.Substring(1)}Options";
+        return shared ? name + index : name;
+    }
 
     private static string BoundedCacheHolderName(string interfaceName) =>
         $"{interfaceName}BoundedCache";
@@ -152,14 +163,36 @@ internal static class CacheWriter
 
         sb.AppendLine();
 
-        foreach (var m in model.CachedMethods)
+        for (int index = 0; index < model.CachedMethods.Length; index++)
         {
-            if (!m.EffectiveConfig.UseHybridCache) continue;
-            var fieldName = OptionsFieldName(m.Name);
+            var m = model.CachedMethods[index];
+            var fieldName = OptionsFieldName(model, index);
+            if (!m.EffectiveConfig.UseHybridCache)
+            {
+                WriteMemoryEntryOptionsField(sb, m, fieldName);
+                continue;
+            }
             sb.AppendLine($"    private static readonly global::Microsoft.Extensions.Caching.Hybrid.HybridCacheEntryOptions {fieldName} =");
             sb.AppendLine($"        new() {{ Expiration = global::System.TimeSpan.FromMilliseconds({m.EffectiveConfig.TtlMs}) }};");
             sb.AppendLine();
         }
+    }
+
+    // One options instance per method, built once. MemoryCache copies the values it needs out of
+    // the options when the entry is stored and never keeps the options or its callback list, so
+    // every miss can share it. The eviction callback is static and carries no per-entry state.
+    private static void WriteMemoryEntryOptionsField(StringBuilder sb, CachedMethodModel m, string fieldName)
+    {
+        var expiration = m.EffectiveConfig.Sliding ? "SlidingExpiration" : "AbsoluteExpirationRelativeToNow";
+        var size = UsesBoundedCache(m) ? ", Size = 1" : "";
+        // The size-limited bounded cache rejects entries without a Size; the shared IMemoryCache
+        // is not size-limited, so its entries carry none.
+        sb.AppendLine($"    private static readonly global::Microsoft.Extensions.Caching.Memory.MemoryCacheEntryOptions {fieldName} =");
+        sb.AppendLine($"        new global::Microsoft.Extensions.Caching.Memory.MemoryCacheEntryOptions");
+        sb.AppendLine($"            {{ {expiration} = global::System.TimeSpan.FromMilliseconds({m.EffectiveConfig.TtlMs}){size} }}");
+        sb.AppendLine($"            .RegisterPostEvictionCallback(static (_, _, _, _) =>");
+        sb.AppendLine($"                _evictions.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>(\"method\", \"{m.Name}\")));");
+        sb.AppendLine();
     }
 
     private static void WriteTelemetryFields(StringBuilder sb, bool anyNonHybridCached, bool anyHybridCachedMethod)
@@ -258,12 +291,14 @@ internal static class CacheWriter
         WriteProxyConstructor(sb, proxyName, ifaceFqn, model);
 
         // Cached methods
-        foreach (var m in model.CachedMethods)
+        for (int index = 0; index < model.CachedMethods.Length; index++)
         {
+            var m = model.CachedMethods[index];
+            var optionsField = OptionsFieldName(model, index);
             if (m.EffectiveConfig.UseHybridCache)
-                WriteHybridCachedMethod(sb, model.KeyName, m);
+                WriteHybridCachedMethod(sb, model.KeyName, m, optionsField);
             else
-                WriteCachedMethod(sb, model.KeyName, m, model.UsesSpanKeyLookup(m));
+                WriteCachedMethod(sb, model.KeyName, m, model.UsesSpanKeyLookup(m), optionsField);
         }
 
         // Passthrough methods
@@ -273,7 +308,7 @@ internal static class CacheWriter
         sb.AppendLine("}");
     }
 
-    private static void WriteCachedMethod(StringBuilder sb, string interfaceName, CachedMethodModel m, bool spanKeyLookup)
+    private static void WriteCachedMethod(StringBuilder sb, string interfaceName, CachedMethodModel m, bool spanKeyLookup, string optionsField)
     {
         var cacheMethodTag = $"{interfaceName}.{m.Name}";
         // The key text. Every lookup and store uses exactly this text, so an entry stays readable
@@ -283,27 +318,34 @@ internal static class CacheWriter
         sb.AppendLine("    {");
         sb.AppendLine($"        using var __activity = _activitySource.StartActivity(\"cache.lookup\");");
         sb.AppendLine($"        __activity?.SetTag(\"cache.method\", \"{cacheMethodTag}\");");
-        sb.AppendLine($"        var __sw = global::System.Diagnostics.Stopwatch.GetTimestamp();");
+        // Timestamps are taken only when the duration histogram has a listener. The decision is made
+        // once, so a listener attached mid-call never sees a duration measured from timestamp 0.
+        sb.AppendLine($"        bool __timed = _lookupDurationMs.Enabled;");
+        sb.AppendLine($"        long __sw = __timed ? global::System.Diagnostics.Stopwatch.GetTimestamp() : 0;");
         var cacheField = UsesBoundedCache(m) ? "_boundedCache" : "_cache";
         var (hitCondition, hitReturn) = BuildCacheHit(m);
         WriteCacheLookup(sb, m, spanKeyLookup, keyText, cacheField, hitCondition);
         sb.AppendLine("        {");
-        sb.AppendLine($"            _hits.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>(\"method\", \"{m.Name}\"));");
+        sb.AppendLine($"            if (_hits.Enabled)");
+        sb.AppendLine($"                _hits.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>(\"method\", \"{m.Name}\"));");
         sb.AppendLine($"            __activity?.SetTag(\"cache.tier\", \"L1\");");
         sb.AppendLine($"            __activity?.SetTag(\"cache.hit\", true);");
-        sb.AppendLine($"            _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,");
-        sb.AppendLine($"                new global::System.Collections.Generic.KeyValuePair<string, object?>(\"cache.method\", \"{cacheMethodTag}\"));");
+        sb.AppendLine($"            if (__timed)");
+        sb.AppendLine($"                _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,");
+        sb.AppendLine($"                    new global::System.Collections.Generic.KeyValuePair<string, object?>(\"cache.method\", \"{cacheMethodTag}\"));");
         sb.AppendLine($"            return {hitReturn};");
         sb.AppendLine("        }");
-        sb.AppendLine($"        _misses.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>(\"method\", \"{m.Name}\"));");
+        sb.AppendLine($"        if (_misses.Enabled)");
+        sb.AppendLine($"            _misses.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>(\"method\", \"{m.Name}\"));");
         sb.AppendLine($"        var __result = await _inner.{m.Name}({m.ArgumentList}).ConfigureAwait(false);");
         if (spanKeyLookup)
             sb.AppendLine($"        var __key = {keyText};");
-        WriteCacheSetCall(sb, m, cacheField);
+        WriteCacheSetCall(sb, cacheField, optionsField);
         sb.AppendLine($"        __activity?.SetTag(\"cache.tier\", \"L1\");");
         sb.AppendLine($"        __activity?.SetTag(\"cache.hit\", false);");
-        sb.AppendLine($"        _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,");
-        sb.AppendLine($"            new global::System.Collections.Generic.KeyValuePair<string, object?>(\"cache.method\", \"{cacheMethodTag}\"));");
+        sb.AppendLine($"        if (__timed)");
+        sb.AppendLine($"            _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,");
+        sb.AppendLine($"                new global::System.Collections.Generic.KeyValuePair<string, object?>(\"cache.method\", \"{cacheMethodTag}\"));");
         sb.AppendLine("        return __result;");
         if (spanKeyLookup)
             WriteSpanKeyLookup(sb, m, keyText);
@@ -402,34 +444,16 @@ internal static class CacheWriter
         return ($"__boxed is null or {underlying}", $"({m.InnerReturnTypeFqn})__boxed{forgive}");
     }
 
-    private static void WriteCacheSetCall(StringBuilder sb, CachedMethodModel m, string cacheField)
+    private static void WriteCacheSetCall(StringBuilder sb, string cacheField, string optionsField)
     {
-        // The size-limited bounded cache rejects entries without a Size; the shared IMemoryCache
-        // is not size-limited, so its entries carry none.
-        bool isolated = UsesBoundedCache(m);
-        // Always use MemoryCacheEntryOptions so we can attach the eviction callback.
-        sb.AppendLine($"        {cacheField}.Set(__key, __result, new global::Microsoft.Extensions.Caching.Memory.MemoryCacheEntryOptions");
-
-        if (m.EffectiveConfig.Sliding)
-            sb.Append($"            {{ SlidingExpiration = global::System.TimeSpan.FromMilliseconds({m.EffectiveConfig.TtlMs})");
-        else
-            sb.Append($"            {{ AbsoluteExpirationRelativeToNow = global::System.TimeSpan.FromMilliseconds({m.EffectiveConfig.TtlMs})");
-
-        if (isolated)
-            sb.AppendLine(", Size = 1 }");
-        else
-            sb.AppendLine(" }");
-
-        sb.AppendLine($"            .RegisterPostEvictionCallback(static (_, _, _, _) =>");
-        sb.AppendLine($"                _evictions.Add(1, new global::System.Collections.Generic.KeyValuePair<string, object?>(\"method\", \"{m.Name}\"))));");
+        sb.AppendLine($"        {cacheField}.Set(__key, __result, {optionsField});");
     }
 
-    private static void WriteHybridCachedMethod(StringBuilder sb, string interfaceName, CachedMethodModel m)
+    private static void WriteHybridCachedMethod(StringBuilder sb, string interfaceName, CachedMethodModel m, string fieldName)
     {
         // Note: HybridCache.GetOrCreateAsync does not expose a separate hit/miss path.
         // We count _hybridCalls when the factory delegate is invoked (factory call = cache miss).
         // Eviction callbacks via MemoryCacheEntryOptions do not apply to HybridCache.
-        var fieldName = OptionsFieldName(m.Name);
         var ctName = m.CancellationTokenParamName ?? "ct";
         var (state, lambda) = BuildHybridStateAndLambda(m, ctName);
         var ctArg = m.HasCancellationToken ? m.CancellationTokenParamName : "default";
@@ -444,7 +468,8 @@ internal static class CacheWriter
         sb.AppendLine($"        using var __activity = _activitySource.StartActivity(\"cache.lookup\");");
         sb.AppendLine($"        __activity?.SetTag(\"cache.method\", \"{cacheMethodTag}\");");
         sb.AppendLine($"        __activity?.SetTag(\"cache.tier\", \"L2\");");
-        sb.AppendLine($"        var __sw = global::System.Diagnostics.Stopwatch.GetTimestamp();");
+        sb.AppendLine($"        bool __timed = _lookupDurationMs.Enabled;");
+        sb.AppendLine($"        long __sw = __timed ? global::System.Diagnostics.Stopwatch.GetTimestamp() : 0;");
         sb.AppendLine($"        try");
         sb.AppendLine($"        {{");
         sb.AppendLine($"            return await _hybridCache.GetOrCreateAsync(");
@@ -456,8 +481,9 @@ internal static class CacheWriter
         sb.AppendLine($"        }}");
         sb.AppendLine($"        finally");
         sb.AppendLine($"        {{");
-        sb.AppendLine($"            _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,");
-        sb.AppendLine($"                new global::System.Collections.Generic.KeyValuePair<string, object?>(\"cache.method\", \"{cacheMethodTag}\"));");
+        sb.AppendLine($"            if (__timed)");
+        sb.AppendLine($"                _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,");
+        sb.AppendLine($"                    new global::System.Collections.Generic.KeyValuePair<string, object?>(\"cache.method\", \"{cacheMethodTag}\"));");
         sb.AppendLine($"        }}");
         sb.AppendLine("    }");
         sb.AppendLine();

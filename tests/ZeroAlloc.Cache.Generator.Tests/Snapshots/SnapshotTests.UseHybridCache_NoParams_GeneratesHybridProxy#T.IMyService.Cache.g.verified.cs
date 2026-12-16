@@ -40,7 +40,8 @@ internal sealed class IMyServiceCacheProxy : global::T.IMyService
         using var __activity = _activitySource.StartActivity("cache.lookup");
         __activity?.SetTag("cache.method", "IMyService.GetAsync");
         __activity?.SetTag("cache.tier", "L2");
-        var __sw = global::System.Diagnostics.Stopwatch.GetTimestamp();
+        bool __timed = _lookupDurationMs.Enabled;
+        long __sw = __timed ? global::System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         try
         {
             return await _hybridCache.GetOrCreateAsync(
@@ -52,8 +53,9 @@ internal sealed class IMyServiceCacheProxy : global::T.IMyService
         }
         finally
         {
-            _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,
-                new global::System.Collections.Generic.KeyValuePair<string, object?>("cache.method", "IMyService.GetAsync"));
+            if (__timed)
+                _lookupDurationMs.Record(global::System.Diagnostics.Stopwatch.GetElapsedTime(__sw).TotalMilliseconds,
+                    new global::System.Collections.Generic.KeyValuePair<string, object?>("cache.method", "IMyService.GetAsync"));
         }
     }
 
