@@ -184,7 +184,12 @@ public sealed class ExactAllocationTests : IDisposable
     private const long ExpectedMissSync = 408;
     private const long ExpectedMissPending = 160;
         private const long ExpectedTaskHit = 72;
+    #if NET11_0_OR_GREATER
+    // .NET 11 stack allocates the box that interpolating an int? key creates.
+    private const long ExpectedNullableKeyHit = 0;
+#else
     private const long ExpectedNullableKeyHit = 24;
+#endif
     private const long ExpectedLongKeyHit = 672;
     private const long ExpectedDecoratedHit = 88;
     private const long ExpectedHybridHit = 88;

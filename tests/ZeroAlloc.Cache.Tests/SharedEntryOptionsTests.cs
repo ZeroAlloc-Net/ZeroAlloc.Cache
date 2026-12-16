@@ -18,7 +18,9 @@ public sealed class SharedEntryOptionsTests
     public async Task EachEntryFiresTheEvictionCallbackOnce()
     {
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        var proxy = new ITestServiceCacheProxy(new TestServiceImpl(), cache);
+        // ByTextAsync: no other test evicts entries of this method, and the counter is tagged by
+        // method, so evictions of other tests' caches do not count here.
+        var proxy = new IKeyTextServiceCacheProxy(new KeyTextServiceImpl(), cache);
         var evictions = 0;
         using var listener = new MeterListener
         {
@@ -29,14 +31,22 @@ public sealed class SharedEntryOptionsTests
                     l.EnableMeasurementEvents(instrument);
             },
         };
-        listener.SetMeasurementEventCallback<long>((_, value, _, _) => Interlocked.Add(ref evictions, (int)value));
+        listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>
+        {
+            foreach (var tag in tags)
+            {
+                if (string.Equals(tag.Key, "method", StringComparison.Ordinal)
+                    && string.Equals(tag.Value as string, "ByTextAsync", StringComparison.Ordinal))
+                    Interlocked.Add(ref evictions, (int)value);
+            }
+        });
         listener.Start();
 
-        await proxy.GetAsync("a", CancellationToken.None).ConfigureAwait(true);
-        await proxy.GetAsync("b", CancellationToken.None).ConfigureAwait(true);
-        await proxy.GetAsync("c", CancellationToken.None).ConfigureAwait(true);
-        cache.Remove("ITestService.GetAsync:a");
-        cache.Remove("ITestService.GetAsync:b");
+        await proxy.ByTextAsync("a", CancellationToken.None).ConfigureAwait(true);
+        await proxy.ByTextAsync("b", CancellationToken.None).ConfigureAwait(true);
+        await proxy.ByTextAsync("c", CancellationToken.None).ConfigureAwait(true);
+        cache.Remove("IKeyTextService.ByTextAsync:a");
+        cache.Remove("IKeyTextService.ByTextAsync:b");
 
         // The callbacks run on the thread pool.
         for (var i = 0; i < 200 && Volatile.Read(ref evictions) < 2; i++)
