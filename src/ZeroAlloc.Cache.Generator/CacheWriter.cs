@@ -12,11 +12,11 @@ internal static class CacheWriter
 
         WriteHeader(sb, model);
 
-        // Namespace
+        // Namespace, block-scoped: a file-scoped one needs C# 10. #307
         if (model.Namespace != null)
         {
-            sb.AppendLine($"namespace {model.Namespace};");
-            sb.AppendLine();
+            sb.AppendLine($"namespace {model.Namespace}");
+            sb.AppendLine("{");
         }
 
         // Proxy class, and the container-lifetime holder for the size-limited cache of the
@@ -25,6 +25,9 @@ internal static class CacheWriter
 
         // DI extension
         WriteDiExtension(sb, model);
+
+        if (model.Namespace != null)
+            sb.AppendLine("}");
 
         // Add source
         ctx.AddSource(model.HintName, SourceText.From(sb.ToString(), Encoding.UTF8));
