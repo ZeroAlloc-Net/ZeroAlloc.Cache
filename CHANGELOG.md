@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.3](https://github.com/ZeroAlloc-Net/ZeroAlloc.Cache/compare/v2.0.2...v2.0.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* emit a block-scoped namespace so the proxy compiles below C# 10 ([#337](https://github.com/ZeroAlloc-Net/ZeroAlloc.Cache/issues/337)) ([d0ad878](https://github.com/ZeroAlloc-Net/ZeroAlloc.Cache/commit/d0ad878ca31023b3322b58acade9c98553ca5172))
+
+
+### Performance Improvements
+
+* share entry options per method and skip telemetry when unobserved ([#329](https://github.com/ZeroAlloc-Net/ZeroAlloc.Cache/issues/329)) ([5b97e75](https://github.com/ZeroAlloc-Net/ZeroAlloc.Cache/commit/5b97e75742ae41a32934361dc03d36778564d15e))
+
 ## [2.0.2](https://github.com/ZeroAlloc-Net/ZeroAlloc.Cache/compare/v2.0.1...v2.0.2) (2026-12-12)
 
 
