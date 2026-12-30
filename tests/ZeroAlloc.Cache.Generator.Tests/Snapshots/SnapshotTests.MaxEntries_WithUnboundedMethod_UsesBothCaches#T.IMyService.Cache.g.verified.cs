@@ -8,8 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
-namespace T;
-
+namespace T
+{
 internal sealed class IMyServiceCacheProxy : global::T.IMyService
 {
     private static readonly global::System.Diagnostics.Metrics.Meter _meter =
@@ -151,4 +151,5 @@ public static partial class CacheServiceCollectionExtensions
                 sp.GetRequiredService<IMyServiceBoundedCache>()));
         return services;
     }
+}
 }

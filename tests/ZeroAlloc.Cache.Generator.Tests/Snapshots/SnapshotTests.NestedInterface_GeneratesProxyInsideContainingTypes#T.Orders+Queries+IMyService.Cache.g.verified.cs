@@ -8,8 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
-namespace T;
-
+namespace T
+{
 partial class Orders
 {
     partial record struct Queries
@@ -160,4 +160,5 @@ public static partial class CacheServiceCollectionExtensions
                 sp.GetRequiredService<global::T.Orders.Queries.IMyServiceBoundedCache>()));
         return services;
     }
+}
 }

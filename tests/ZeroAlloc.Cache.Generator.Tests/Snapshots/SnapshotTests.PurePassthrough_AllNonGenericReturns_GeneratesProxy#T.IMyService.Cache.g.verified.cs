@@ -4,8 +4,8 @@
 
 using Microsoft.Extensions.DependencyInjection;
 
-namespace T;
-
+namespace T
+{
 internal sealed class IMyServiceCacheProxy : global::T.IMyService
 {
     private readonly global::T.IMyService _inner;
@@ -38,4 +38,5 @@ public static partial class CacheServiceCollectionExtensions
             new IMyServiceCacheProxy(sp.GetRequiredService<TImpl>()));
         return services;
     }
+}
 }
