@@ -44,6 +44,7 @@ public class CachedLookupBenchmark
         // Warm the cache for the single key we measure.
         _ = await _proxied.GetNameAsync(42, CancellationToken.None).ConfigureAwait(false);
         _ = await _proxied.GetScoreAsync(42, CancellationToken.None).ConfigureAwait(false);
+        _ = await _proxied.GetNameTaskAsync(42, CancellationToken.None).ConfigureAwait(false);
         _ = await _proxiedOverOtherCache.GetNameAsync(42, CancellationToken.None).ConfigureAwait(false);
     }
 
@@ -67,6 +68,11 @@ public class CachedLookupBenchmark
     public ValueTask<int> ProxiedValueType()
         => _proxied.GetScoreAsync(42, CancellationToken.None);
 
+    // A Task<T> method allocates the Task on every hit, 72 B for a Task<string>.
+    [Benchmark(Description = "proxied Task<T> (cache hit)")]
+    public Task<string> ProxiedTask()
+        => _proxied.GetNameTaskAsync(42, CancellationToken.None);
+
     [Benchmark(Description = "proxied, other IMemoryCache (cache hit, string key)")]
     public ValueTask<string> ProxiedOverOtherCache()
         => _proxiedOverOtherCache.GetNameAsync(42, CancellationToken.None);
@@ -78,6 +84,8 @@ public interface ICustomerService
     ValueTask<string> GetNameAsync(int customerId, CancellationToken ct);
 
     ValueTask<int> GetScoreAsync(int customerId, CancellationToken ct);
+
+    Task<string> GetNameTaskAsync(int customerId, CancellationToken ct);
 }
 
 public sealed class CustomerService : ICustomerService
@@ -90,4 +98,8 @@ public sealed class CustomerService : ICustomerService
 
     public ValueTask<int> GetScoreAsync(int customerId, CancellationToken ct)
         => ValueTask.FromResult(customerId * 10);
+
+    private static readonly Task<string> NameTask = Task.FromResult(Name);
+
+    public Task<string> GetNameTaskAsync(int customerId, CancellationToken ct) => NameTask;
 }

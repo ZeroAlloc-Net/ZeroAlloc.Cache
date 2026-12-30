@@ -92,8 +92,10 @@ public sealed class HitAllocationTests : IDisposable
         var proxy = new ITestServiceCacheProxy(new TestServiceImpl(), decorator);
         Complete(proxy.GetAsync("abc", CancellationToken.None));
 
+        // 72 B: the 25 char key string, 22 + 2 * 25 bytes. ExactAllocationTests pins the 88 B of
+        // the longer key the docs quote.
         AllocationGate.MeasureBytesPerCallValueTask(Iterations, () => proxy.GetAsync("abc", CancellationToken.None))
-            .Should().BeGreaterThan(0);
+            .Should().Be(72);
     }
 
     private static void AssertHitAllocatesNothing<T>(Func<ValueTask<T>> hit, T expected, string label)
