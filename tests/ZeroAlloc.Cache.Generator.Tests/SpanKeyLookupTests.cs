@@ -22,7 +22,6 @@ public class SpanKeyLookupTests
         using System.Threading.Tasks;
         using ZeroAlloc.Cache;
 
-        // Global namespace, so the C# 9 case compiles: a namespace is emitted file-scoped.
         public interface IThing
         {
             [Cache(TtlMs = 10000)]
@@ -116,6 +115,50 @@ public class SpanKeyLookupTests
         var generated = string.Join("\n", trees.Select(t => t.ToString()));
 
         generated.Contains("__TryGetBySpanKey", System.StringComparison.Ordinal).Should().Be(expectSpanLookup);
+        compilation.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Select(d => d.ToString())
+            .Should().BeEmpty();
+    }
+
+    // File-scoped namespaces need C# 10, so a namespaced interface below that needs a
+    // block-scoped namespace in the generated file. #307
+    [Fact]
+    public void NamespacedInterface_CompilesInCSharp9()
+    {
+        var (compilation, trees) = TestHelper.Compile(
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using ZeroAlloc.Cache;
+
+            namespace App.Services
+            {
+                public interface IThing
+                {
+                    [Cache(TtlMs = 10000)]
+                    ValueTask<string> GetAsync(int id, CancellationToken ct);
+
+                    [Cache(TtlMs = 10000, MaxEntries = 10)]
+                    ValueTask<int> CountAsync(long id, CancellationToken ct);
+
+                    [Cache(TtlMs = 10000, UseHybridCache = true)]
+                    ValueTask<string> NameAsync(int id, CancellationToken ct);
+                }
+
+                public static partial class Orders
+                {
+                    public interface INested
+                    {
+                        [Cache(TtlMs = 10000, MaxEntries = 10)]
+                        ValueTask<string> GetAsync(int id, CancellationToken ct);
+                    }
+                }
+            }
+            """,
+            languageVersion: LanguageVersion.CSharp9);
+
+        trees.Should().HaveCount(2);
         compilation.GetDiagnostics()
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .Select(d => d.ToString())

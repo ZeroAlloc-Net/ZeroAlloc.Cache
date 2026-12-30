@@ -89,8 +89,8 @@ public sealed class NestedInterfaceTests
         var source = run.Sources["N.Outer+Middle+IFoo.Cache.g.cs"].ReplaceLineEndings("\n");
         source.Should().Contain("""
 
-            namespace N;
-
+            namespace N
+            {
             partial class Outer
             {
                 partial class Middle
